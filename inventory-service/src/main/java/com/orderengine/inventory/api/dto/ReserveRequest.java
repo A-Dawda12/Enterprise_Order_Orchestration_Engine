@@ -9,7 +9,7 @@ import java.util.List;
 
 public record ReserveRequest(
         @NotBlank String orderId,
-        @NotEmpty @Valid List<ItemRequest> items
+        @NotEmpty List<@Valid ItemRequest> items
         ) {
     public record ItemRequest(
             @NotBlank String sku,

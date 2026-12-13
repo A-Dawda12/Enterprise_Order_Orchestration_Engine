@@ -2,6 +2,7 @@ package com.orderengine.order.service.impl;
 
 import com.orderengine.common.error.ErrorCode;
 import com.orderengine.common.error.OrderEngineException;
+import com.orderengine.common.events.EventPublisher;
 import com.orderengine.order.client.orchestration.OrchestrationClient;
 import com.orderengine.order.client.orchestration.WorkflowInstanceResponse;
 import com.orderengine.order.client.paymentmethod.PaymentMethodTokenProvider;
@@ -32,19 +33,22 @@ public class OrderServiceImpl implements OrderService {
     private final OrchestrationClient orchestrationClient;
     private final PaymentMethodTokenProvider paymentMethodTokenProvider;
     private final TransactionTemplate transcationTemplate;
+    private final EventPublisher eventPublisher;
 
     public OrderServiceImpl(OrderRepository orderRepository,
                             OrderEventRepository orderEventRepository,
                             InvoiceRepository invoiceRepository,
                             OrchestrationClient orchestrationClient,
                             PaymentMethodTokenProvider paymentMethodTokenProvider,
-                            PlatformTransactionManager transactionManager) {
+                            PlatformTransactionManager transactionManager,
+                            EventPublisher eventPublisher) {
         this.orderRepository = orderRepository;
         this.orderEventRepository = orderEventRepository;
         this.invoiceRepository = invoiceRepository;
         this.orchestrationClient = orchestrationClient;
         this.paymentMethodTokenProvider = paymentMethodTokenProvider;
         this.transcationTemplate = new TransactionTemplate(transactionManager);
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -98,11 +102,14 @@ public class OrderServiceImpl implements OrderService {
         }
 
         OrderEntity saved = orderRepository.save(order);
-        appendEvent(saved.getOrderId(), "order.created", Map.of(
+        Map<String, Object> payload = Map.of(
                 "status", saved.getStatus().name(),
                 "customerId", saved.getCustomerId(),
-                "totalAmount", saved.getTotalAmount()
-        ));
+                "totalAmount", saved.getTotalAmount(),
+                "currency", saved.getCurrency()
+        );
+        appendEvent(saved.getOrderId(), "order.created", payload);
+        eventPublisher.publish("order.created", saved.getOrderId(), payload);
         return saved;
     }
 
@@ -282,6 +289,8 @@ public class OrderServiceImpl implements OrderService {
             payload.put("reason", reason.trim());
         }
         appendEvent(saved.getOrderId(), "order.status.changed", payload);
+        eventPublisher.publish("order." + saved.getStatus().name().toLowerCase(Locale
+                .ROOT), saved.getOrderId(), payload);
         return saved;
     }
 

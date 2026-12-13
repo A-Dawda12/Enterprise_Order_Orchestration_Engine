@@ -18,6 +18,13 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6380}
+  kafka:
+    bootstrap-servers: ${KAFKA_HOST:localhost}:${KAFKA_PORT:9092}
+    producer:
+      properties:
+        "[max.block.ms]": 2000
+      template:
+        observation-enabled: true
   jpa:
     hibernate:
       ddl-auto: validate
@@ -48,3 +55,7 @@ orderengine:
   idempotency:
     enabled: true
     ttl: 24h
+  events:
+    enabled: true
+    topic: inventory.events
+    partitions: 6

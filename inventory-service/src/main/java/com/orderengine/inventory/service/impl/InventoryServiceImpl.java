@@ -2,6 +2,7 @@ package com.orderengine.inventory.service.impl;
 
 import com.orderengine.common.error.ErrorCode;
 import com.orderengine.common.error.OrderEngineException;
+import com.orderengine.common.events.EventPublisher;
 import com.orderengine.inventory.domain.InventoryEntity;
 import com.orderengine.inventory.domain.ReservationEntity;
 import com.orderengine.inventory.domain.ReservationItemEntity;
@@ -15,10 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 
 @Service
 public class InventoryServiceImpl implements InventoryService {
@@ -28,15 +26,18 @@ public class InventoryServiceImpl implements InventoryService {
     private final InventoryRepository inventoryRepository;
     private final ReservationRepository reservationRepository;
     private final InventoryLockService inventoryLockService;
+    private final EventPublisher eventPublisher;
 
     public InventoryServiceImpl(
             InventoryRepository inventoryRepository,
             ReservationRepository reservationRepository,
-            InventoryLockService inventoryLockService
+            InventoryLockService inventoryLockService,
+            EventPublisher eventPublisher
     ) {
         this.inventoryRepository = inventoryRepository;
         this.reservationRepository = reservationRepository;
         this.inventoryLockService = inventoryLockService;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -105,7 +106,9 @@ public class InventoryServiceImpl implements InventoryService {
                 reservationItem.setQuantity(item.quantity());
                 reservation.addItem(reservationItem);
             }
-            return reservationRepository.save(reservation);
+            ReservationEntity saved = reservationRepository.save(reservation);
+            publish("inventory.reserved", saved);
+            return saved;
         } finally {
             inventoryLockService.releaseAll(locks);
         }
@@ -141,7 +144,7 @@ public class InventoryServiceImpl implements InventoryService {
             inventoryRepository.save(stock);
         }
         reservation.setStatus(ReservationStatus.RELEASED);
-        reservationRepository.save(reservation);
+        publish("inventory.released", reservationRepository.save(reservation));
     }
 
     @Override
@@ -173,6 +176,20 @@ public class InventoryServiceImpl implements InventoryService {
         }
 
         reservation.setStatus(ReservationStatus.CONFIRMED);
-        return reservationRepository.save(reservation);
+        ReservationEntity saved =  reservationRepository.save(reservation);
+        publish("inventory.confirmed", saved);
+        return saved;
+    }
+
+    public void publish(String eventType, ReservationEntity reservation) {
+        List<Map<String, Object>> items = reservation.getItems().stream()
+                .map(item -> Map.<String, Object>of("sku", item.getSku(), "quantity", item.getQuantity()))
+                .toList();
+        eventPublisher.publish(eventType, reservation.getOrderId(), Map.of(
+                "reservationId", reservation.getReservationId(),
+                "status", reservation.getStatus().name(),
+                "items", items
+        ));
     }
 }
+         

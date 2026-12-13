@@ -2,6 +2,7 @@ package com.orderengine.payment.service.impl;
 
 import com.orderengine.common.error.ErrorCode;
 import com.orderengine.common.error.OrderEngineException;
+import com.orderengine.common.events.EventPublisher;
 import com.orderengine.payment.domain.PaymentEntity;
 import com.orderengine.payment.domain.PaymentStatus;
 import com.orderengine.payment.domain.RefundEntity;
@@ -15,7 +16,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -26,15 +29,19 @@ public class PaymentServiceImpl implements PaymentService {
     private final PaymentRepository paymentRepository;
     private final RefundRepository refundRepository;
     private final PaymentGateway paymentGateway;
+    private final EventPublisher eventPublisher;
 
     public PaymentServiceImpl(
             PaymentRepository paymentRepository,
             RefundRepository refundRepository,
-            PaymentGateway paymentGateway
+            PaymentGateway paymentGateway,
+            EventPublisher eventPublisher
+
     ) {
         this.paymentRepository = paymentRepository;
         this.refundRepository = refundRepository;
         this.paymentGateway = paymentGateway;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -80,7 +87,9 @@ public class PaymentServiceImpl implements PaymentService {
         payment.setCurrency(currency.toUpperCase());
         payment.setGatewayRef(gatewayRef);
         payment.setAuthorizedAt(Instant.now());
-        return paymentRepository.save(payment);
+        PaymentEntity saved = paymentRepository.save(payment);
+        publish("payment.authorized", saved, saved.getAuthorizedAmount());
+        return saved;
     }
 
     @Override
@@ -121,8 +130,9 @@ public class PaymentServiceImpl implements PaymentService {
         payment.setStatus(PaymentStatus.CAPTURED);
         payment.setCapturedAmount(capturedAmount);
         payment.setCapturedAt(Instant.now());
-        return paymentRepository.save(payment);
-
+        PaymentEntity saved = paymentRepository.save(payment);
+        publish("payment.captured", saved, capturedAmount);
+        return saved;
     }
 
     @Override
@@ -168,7 +178,14 @@ public class PaymentServiceImpl implements PaymentService {
 
         payment.setStatus(PaymentStatus.REFUNDED);
         paymentRepository.save(payment);
-
+        Map<String, Object> data = new HashMap<>();
+        data.put("paymentId", paymentId);
+        data.put("refundId", saved.getRefundId());
+        data.put("amount", refundAmount);
+        data.put("reason", reason);
+        data.put("status", payment.getStatus().name());
+        data.put("currency", payment.getCurrency());
+        eventPublisher.publish("payment.refunded", payment.getOrderId(), data);
         return saved;
     }
 
@@ -186,7 +203,9 @@ public class PaymentServiceImpl implements PaymentService {
 
         paymentGateway.voidAuthorization(payment.getGatewayRef());
         payment.setStatus(PaymentStatus.VOIDED);
-        return paymentRepository.save(payment);
+        PaymentEntity saved = paymentRepository.save(payment);
+        publish("payment.voided", saved, saved.getAuthorizedAmount());
+        return saved;
     }
 
     private PaymentEntity findPayment(String paymentId) {
@@ -194,4 +213,12 @@ public class PaymentServiceImpl implements PaymentService {
                 .orElseThrow(() -> new OrderEngineException(ErrorCode.NOT_FOUND, "Payment not found for ID: " + paymentId));
     }
 
+    private void publish(String eventType, PaymentEntity payment, BigDecimal amount) {
+        eventPublisher.publish(eventType, payment.getOrderId(), Map.of(
+                "paymentId", payment.getPaymentId(),
+                "status", payment.getStatus().name(),
+                "amount", amount,
+                "currency", payment.getCurrency()
+        ));
+    }
 }

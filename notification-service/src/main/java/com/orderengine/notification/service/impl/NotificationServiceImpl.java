@@ -2,6 +2,7 @@ package com.orderengine.notification.service.impl;
 
 import com.orderengine.common.error.ErrorCode;
 import com.orderengine.common.error.OrderEngineException;
+import com.orderengine.common.events.EventPublisher;
 import com.orderengine.notification.domain.NotificationChannel;
 import com.orderengine.notification.domain.NotificationEntity;
 import com.orderengine.notification.domain.NotificationStatus;
@@ -21,13 +22,16 @@ public class NotificationServiceImpl implements NotificationService {
 
     private final NotificationRepository notificationRepository;
     private final NotificationProvider notificationProvider;
+    private final EventPublisher eventPublisher;
 
     public NotificationServiceImpl(
             NotificationRepository notificationRepository,
-            NotificationProvider notificationProvider
+            NotificationProvider notificationProvider,
+            EventPublisher eventPublisher
     ) {
         this.notificationRepository = notificationRepository;
         this.notificationProvider = notificationProvider;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -75,6 +79,13 @@ public class NotificationServiceImpl implements NotificationService {
                 template.name(),
                 vars
         );
+
+        eventPublisher.publish("notification.sent", saved.getOrderId(), Map.of(
+                "notificationId",    saved.getNotificationId(),
+                "channel", saved.getChannel().name(),
+                "template", saved.getTemplate().name(),
+                "status", saved.getStatus().name()
+        ));
         return saved;
     }
 

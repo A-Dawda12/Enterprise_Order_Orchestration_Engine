@@ -1,5 +1,6 @@
 package com.orderengine.order.service.impl;
 
+import com.orderengine.common.events.EventPublisher;
 import com.orderengine.order.client.orchestration.OrchestrationClient;
 import com.orderengine.order.client.orchestration.WorkflowInstanceResponse;
 import com.orderengine.order.client.paymentmethod.PaymentMethodTokenProvider;
@@ -49,7 +50,11 @@ class OrderServiceImplCreateStartsWorkflowTest {
     @Mock
     private PaymentMethodTokenProvider paymentMethodTokenProvider;
 
+    @Mock
+    private EventPublisher eventPublisher;
+
     private OrderServiceImpl orderService;
+
 
     @BeforeEach
     void setUp() {
@@ -76,7 +81,8 @@ class OrderServiceImplCreateStartsWorkflowTest {
                 invoiceRepository,
                 orchestrationClient,
                 paymentMethodTokenProvider,
-                transactionManager
+                transactionManager,
+                eventPublisher
         );
 
         when(orderRepository.save(any(OrderEntity.class)))

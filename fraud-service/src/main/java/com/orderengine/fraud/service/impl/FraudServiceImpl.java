@@ -2,6 +2,7 @@ package com.orderengine.fraud.service.impl;
 
 import com.orderengine.common.error.ErrorCode;
 import com.orderengine.common.error.OrderEngineException;
+import com.orderengine.common.events.EventPublisher;
 import com.orderengine.fraud.api.dto.FraudAssessmentRequest;
 import com.orderengine.fraud.domain.FraudAssessmentEntity;
 import com.orderengine.fraud.domain.ReviewDecisionEntity;
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -22,15 +24,18 @@ public class FraudServiceImpl implements FraudService {
     private final FraudAssessmentRepository assessmentRepository;
     private final ReviewDecisionRepository decisionRepository;
     private final FraudScoringEngine scoringEngine;
+    private final EventPublisher eventPublisher;
 
     public FraudServiceImpl(
             FraudAssessmentRepository assessmentRepository,
             ReviewDecisionRepository decisionRepository,
-            FraudScoringEngine scoringEngine
+            FraudScoringEngine scoringEngine,
+            EventPublisher eventPublisher
     ) {
         this.assessmentRepository = assessmentRepository;
         this.decisionRepository = decisionRepository;
         this.scoringEngine = scoringEngine;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -65,8 +70,19 @@ public class FraudServiceImpl implements FraudService {
         assessment.setRiskLevel(scored.riskLevel());
         assessment.setRequiresReview(scored.requiresReview());
         assessment.setSignals(scored.signals());
-        assessmentRepository.save(assessment);
-        return assessment;
+        FraudAssessmentEntity saved = assessmentRepository.save(assessment);
+
+        Map<String, Object> data = Map.of(
+                "assessmentId", saved.getAssessmentId(),
+                "score", saved.getScore(),
+                "riskLevel", String.valueOf(saved.getRiskLevel()),
+                "requiresReview", saved.isRequiresReview()
+        );
+        eventPublisher.publish("fraud.assessed", saved.getOrderId(), data);
+        if(saved.isRequiresReview()){
+            eventPublisher.publish("fraud.review.required", saved.getOrderId(), data);
+        }
+        return saved;
     }
 
     @Override
@@ -102,7 +118,12 @@ public class FraudServiceImpl implements FraudService {
         reviewDecision.setDecision(decision);
         reviewDecision.setReviewerId(reviewerId);
         reviewDecision.setNotes(notes);
-        decisionRepository.save(reviewDecision);
+        ReviewDecisionEntity saved = decisionRepository.save(reviewDecision);
+        eventPublisher.publish("fraud.decision", saved.getAssessmentId(), Map.of(
+                "assessmentId", assessmentId,
+                "decision", decision.name(),
+                "reviewerId", reviewerId
+        ));
 
         return reviewDecision;
     }

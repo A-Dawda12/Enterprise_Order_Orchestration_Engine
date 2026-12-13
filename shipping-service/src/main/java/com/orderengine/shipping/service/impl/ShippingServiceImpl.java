@@ -2,6 +2,7 @@ package com.orderengine.shipping.service.impl;
 
 import com.orderengine.common.error.ErrorCode;
 import com.orderengine.common.error.OrderEngineException;
+import com.orderengine.common.events.EventPublisher;
 import com.orderengine.shipping.domain.ShipmentEntity;
 import com.orderengine.shipping.domain.ShipmentStatus;
 import com.orderengine.shipping.gateway.CarrierGateway;
@@ -12,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -19,10 +21,12 @@ public class ShippingServiceImpl implements ShippingService {
 
     private final ShipmentRepository shipmentRepository;
     private final CarrierGateway carrierGateway;
+    private final EventPublisher eventPublisher;
 
-    public ShippingServiceImpl(ShipmentRepository shipmentRepository, CarrierGateway carrierGateway) {
+    public ShippingServiceImpl(ShipmentRepository shipmentRepository, CarrierGateway carrierGateway, EventPublisher eventPublisher) {
         this.shipmentRepository = shipmentRepository;
         this.carrierGateway = carrierGateway;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -86,8 +90,9 @@ public class ShippingServiceImpl implements ShippingService {
         shipment.setCarrier(label.carrier());
         shipment.setTrackingNumber(label.trackingNumber());
         shipment.setLabelUrl(label.labelUrl());
-        shipmentRepository.save(shipment);
-        return shipment;
+        ShipmentEntity saved = shipmentRepository.save(shipment);
+        publish("shipment.created", saved);
+        return saved;
     }
 
     @Override
@@ -114,7 +119,7 @@ public class ShippingServiceImpl implements ShippingService {
         carrierGateway.cancelLabel(shipment.getTrackingNumber());
         shipment.setStatus(ShipmentStatus.CANCELLED);
         shipment.setCancelledAt(Instant.now());
-        shipmentRepository.save(shipment);
+        publish("shipment.cancelled", shipmentRepository.save(shipment));
     }
 
     private ShipmentEntity findShipment(String shipmentId) {
@@ -124,4 +129,14 @@ public class ShippingServiceImpl implements ShippingService {
                         "Shipment not found: " + shipmentId
                 ));
     }
+
+    private void publish(String eventType, ShipmentEntity shipment) {
+        eventPublisher.publish(eventType, shipment.getOrderId(), Map.of(
+                "shipmentId", shipment.getShipmentId(),
+                "status", shipment.getStatus().name(),
+                "carrier", shipment.getCarrier(),
+                "trackingNumber", shipment.getTrackingNumber()
+        ));
+    }
+
 }
